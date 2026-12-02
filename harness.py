@@ -18,6 +18,11 @@
 
 環境変数:
   HARNESS_API_BASE        既定 http://127.0.0.1:8080/v1
+  HARNESS_API_KEY         リモート API 用のキー。設定すると Authorization:
+                          Bearer ヘッダーを付けて送る。あわせて API_BASE が
+                          ローカルホストでない場合は llama-server の自動
+                          起動・生死確認をせず、リモート API をそのまま
+                          使う（例: DeepSeek https://api.deepseek.com/v1）
   HARNESS_MODEL           既定 local-model（llama-server は読み捨てる）
   HARNESS_MODEL_FILE      自動起動する llama-server の GGUF パス。
                           未指定なら $HARNESS_HOME/model.path の記載を使う
@@ -54,6 +59,7 @@ import urllib.parse
 import urllib.request
 
 API_BASE = os.environ.get("HARNESS_API_BASE", "http://127.0.0.1:8080/v1")
+API_KEY = os.environ.get("HARNESS_API_KEY", "").strip()
 MODEL = os.environ.get("HARNESS_MODEL", "local-model")
 HOME = os.path.expanduser(os.environ.get("HARNESS_HOME", "~/.config/harness"))
 STATE_DIR = os.path.expanduser(
@@ -139,6 +145,12 @@ def server_root():
     return root[:-3] if root.endswith("/v1") else root
 
 
+def is_local_api():
+    """API_BASE がローカルホスト向きかどうか（llama-server 管理の対象か）。"""
+    host = urllib.parse.urlparse(API_BASE).hostname or ""
+    return host in ("127.0.0.1", "localhost", "::1")
+
+
 def server_healthy():
     try:
         with urllib.request.urlopen(server_root() + "/health",
@@ -176,6 +188,11 @@ def resolve_mmproj_file():
 
 def ensure_server():
     """llama-server が居なければ自分で起動し、準備完了まで待つ。"""
+    if not is_local_api():
+        # リモート API（DeepSeek など）は起動するサーバーが無い。
+        # 生死は最初の実リクエストで分かるので、ここでは通す。
+        print(f"リモート API を使う: {API_BASE}")
+        return True
     if server_healthy():
         print("llama-server: 起動済み")
         return True
@@ -449,15 +466,20 @@ def chat(messages):
         "stream": True,
         "stream_options": {"include_usage": True},
     }
-    if NO_THINK:
+    if NO_THINK and is_local_api():
         # Qwen3 系の思考モードを切る。思考トレースはエージェントの
         # ターンごとに数百トークンの待ち時間になるため、既定で切る。
+        # chat_template_kwargs は llama-server 専用の指定なので、
+        # リモート API へは送らない。
         payload["chat_template_kwargs"] = {"enable_thinking": False}
     body = json.dumps(payload).encode()
+    headers = {"Content-Type": "application/json"}
+    if API_KEY:
+        headers["Authorization"] = "Bearer " + API_KEY
     req = urllib.request.Request(
         API_BASE.rstrip("/") + "/chat/completions",
         data=body,
-        headers={"Content-Type": "application/json"},
+        headers=headers,
     )
     lines = queue.Queue()
 
@@ -501,10 +523,13 @@ def chat(messages):
         if item is None:
             break
         if isinstance(item, Exception):
+            if is_local_api():
+                hint = ("自動起動のログは ~/.local/state/harness/"
+                        "llama-server.log にある。")
+            else:
+                hint = "接続先とキーを確認してね。"
             raise SystemExit(
-                f"llama-server に繋がらない（{API_BASE}）: {item}\n"
-                "自動起動のログは ~/.local/state/harness/llama-server.log "
-                "にある。")
+                f"API に繋がらない（{API_BASE}）: {item}\n" + hint)
         line = item.decode("utf-8", "replace").strip()
         if not line.startswith("data:"):
             continue

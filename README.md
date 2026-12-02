@@ -68,9 +68,28 @@ Qwen3 系の思考モードは、リクエスト側で `enable_thinking=false` �
    ファイルは上書きしない。Guix Home で管理したい場合は、texts/ の
    ファイルを自分で配置してもよい（その場合はそちらが使われる）。
 
+## DeepSeek につなぐ（auth_proxy.py）
+
+クラウド API のキーをエージェントに渡さないために、認証プロキシ
+`auth_proxy.py` を挟む形を推奨する。キーはプロキシのプロセスだけが
+持ち、ハーネス側にはローカルトークンだけを置く。
+
+1. キーをファイルに書く（権限 600、作業場の外）:
+   `~/.config/harness/deepseek.key`
+2. プロキシを起動する: `python3 auth_proxy.py`
+   （トークンは `~/.config/harness/proxy.token` に自動生成される）
+3. ハーネスを起動する:
+   `HARNESS_API_BASE=http://127.0.0.1:18080/v1 HARNESS_API_KEY=$(cat ~/.config/harness/proxy.token) HARNESS_MODEL=deepseek-flash python3 harness.py`
+
+プロキシは転送先とパスを許可制にし、クライアントの Authorization を
+破棄して自分のキーを注入する。詳細と限界は auth_proxy.py の冒頭に
+書いてある。
+
 ## 環境変数
 
 - `HARNESS_API_BASE` — 既定 `http://127.0.0.1:8080/v1`
+- `HARNESS_API_KEY` — リモート API 用のキー（Authorization: Bearer で送る）。
+  API_BASE がローカルホストでない場合は llama-server の自動起動をしない
 - `HARNESS_MODEL` — 既定 `local-model`
 - `HARNESS_MODEL_FILE` — 自動起動するモデルの GGUF パス（model.path より優先）
 - `HARNESS_MMPROJ_FILE` — mmproj の GGUF パス（model.path の2行目より優先）
