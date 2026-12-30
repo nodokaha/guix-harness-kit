@@ -1,46 +1,4 @@
 #!/usr/bin/env python3
-"""auth_proxy.py — DeepSeek 用の認証プロキシ。
-
-ハーネス（エージェント）に API キーを渡さないための小さな中継。
-キーはこのプロセスだけが持ち、ハーネス側には価値の低いローカル
-トークンだけを置く。エージェントのシェルから env を読まれても、
-漏れるのはトークンまでで、キー自体は出てこない。
-
-使い方:
-  1. キーをファイルに書く（権限 600、ハーネスの作業場の外に置く）
-       mkdir -p ~/.config/harness
-       printf '%s' 'sk-...' > ~/.config/harness/deepseek.key
-       chmod 600 ~/.config/harness/deepseek.key
-  2. プロキシを起動する（トークンファイルが無ければ自動生成する）
-       python3 auth_proxy.py
-  3. ハーネスをこう起動する（HARNESS_API_KEY にはトークンを入れる）
-       HARNESS_API_BASE=http://127.0.0.1:18080/v1 \
-       HARNESS_API_KEY=$(cat ~/.config/harness/proxy.token) \
-       HARNESS_MODEL=deepseek-flash python3 harness.py
-
-設計（DeepSeek 自身の設計レビューを反映）:
-  - 127.0.0.1 固定バインド。ただしバインドは認証ではないので、
-    ローカルトークン（Bearer）を hmac.compare_digest で照合する
-  - 転送先は api.deepseek.com 固定、パスは許可制
-    （POST /v1/chat/completions、GET /v1/models、GET /health）
-  - クライアントの Authorization / Cookie 等は破棄し、転送ヘッダは
-    こちらで組み立てる。Host が 127.0.0.1:18080 でなければ拒否
-  - リクエストは Content-Length 必須、Transfer-Encoding は拒否、
-    ボディ上限あり。JSON をパースして chat_template_kwargs を除去し
-    再シリアライズする（不正な JSON は拒否）
-  - 上流は http.client で直接（環境プロキシ不使用、リダイレクト
-    追従なし、証明書検証あり）。応答は逐次中継（SSE 前提）
-  - 同時実行数に上限を設ける。ログにはパス・状態・バイト数だけを
-    出し、キー・トークン・本文は出さない
-
-限界（正直なところ）:
-  - プロキシとハーネスが同一 OS ユーザーだと、ハーネスのファイル
-    読み書きツールでキーファイル自体を読めてしまう。完全な隔離には
-    プロキシを別ユーザーで動かすこと（その場合はキーファイルも
-    そのユーザーだけが読める場所に置く）
-  - トークンが漏れた場合の被害は「プロキシ経由の API 利用（課金）」
-    まで。キーの予算上限と合わせて使うこと
-"""
 
 import hmac
 import http.client
@@ -67,10 +25,8 @@ ALLOWED = {
 _semaphore = threading.Semaphore(MAX_CONCURRENT)
 _started = time.time()
 
-
 def log(msg):
     print(f"auth_proxy: {msg}", file=sys.stderr, flush=True)
-
 
 def load_secret(path, what):
     if not os.path.isfile(path):
@@ -84,7 +40,6 @@ def load_secret(path, what):
         raise SystemExit(f"{what} が空: {path}")
     return value
 
-
 def ensure_token(path):
     if os.path.isfile(path):
         return load_secret(path, "トークンファイル")
@@ -95,9 +50,7 @@ def ensure_token(path):
     log(f"トークンを生成して {path} に書いた（権限 600）")
     return token
 
-
 def sanitize_body(raw):
-    """JSON を検証し、llama.cpp 専用フィールドを除いて再構成する。"""
     try:
         payload = json.loads(raw.decode("utf-8"))
     except (ValueError, UnicodeDecodeError):
@@ -107,13 +60,12 @@ def sanitize_body(raw):
     payload.pop("chat_template_kwargs", None)
     return json.dumps(payload).encode("utf-8")
 
-
 class Handler(http.server.BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
-    api_key = ""       # 起動時に main が設定する
-    client_token = ""  # 同上
+    api_key = ""
+    client_token = ""
 
-    def log_message(self, fmt, *args):  # 標準のアクセスログは止める
+    def log_message(self, fmt, *args):
         pass
 
     def setup(self):
@@ -217,7 +169,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.close_connection = True
             log(f"{self.command} {self.path} -> {resp.status} "
                 f"{total}B {time.time() - started:.1f}s")
-        except Exception as e:  # 上流エラーの詳細にキーは含まれない
+        except Exception as e:
             log(f"{self.command} {self.path} -> upstream error "
                 f"{type(e).__name__}")
             try:
@@ -226,7 +178,6 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 pass
         finally:
             conn.close()
-
 
 def main():
     home = os.path.expanduser("~/.config/harness")
@@ -243,7 +194,6 @@ def main():
         server.serve_forever()
     except KeyboardInterrupt:
         pass
-
 
 if __name__ == "__main__":
     main()

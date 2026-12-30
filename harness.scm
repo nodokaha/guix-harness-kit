@@ -1,21 +1,3 @@
-;;; harness.scm — llama.cpp とハーネスを一緒にした Guix パッケージ定義
-;;;
-;;; 同じフォルダに harness.py を置いて使う:
-;;;   guix shell -f harness.scm        # llama-server と harness の両方が入る
-;;;   llama-server -m model.gguf       # 端末1: 頭脳を起動
-;;;   harness                          # 端末2: エージェントを起動
-;;;
-;;; 設計メモ:
-;;; - llama-cpp は harness の propagated-inputs に入れてある。だから
-;;;   harness を入れたプロファイルには llama-server も一緒に並ぶ。
-;;; - ハーネス本体は標準ライブラリだけの Python スクリプト1本。依存は
-;;;   python と、サンドボックス実行のために呼ぶ guix 本体だけ。
-;;; - システムプロンプト・記憶・ツール manifest はパッケージに入れず、
-;;;   ~/.config/harness/ のプレーンテキストとして Guix Home で管理する想定。
-;;; - llama.cpp 側の注意: GGML_NATIVE=OFF（オフロード先の CPU 向けに
-;;;   最適化されると desktop で落ちるため）。LLAMA_CURL=OFF（モデルは
-;;;   別に落とす前提）。実行時に NVIDIA の Vulkan ICD が見える必要がある。
-
 (define-module (harness)
   #:use-module (guix gexp)
   #:use-module (guix packages)
@@ -79,25 +61,22 @@ llama-server（OpenAI 互換 API とブラウザ UI 付き）、llama-cli、llam
                      (mkdir-p bin)
                      (copy-file "harness.py" file)
                      (chmod file #o555)
-                     ;; shebang をストアの python に差し替える
                      (substitute* file
                        (("/usr/bin/env python3")
                         (string-append (assoc-ref inputs "python")
                                        "/bin/python3")))
-                     ;; 実行時に python と guix（サンドボックス用）が見えるように
                      (wrap-program file
                        `("PATH" ":" prefix
                          (,(string-append (assoc-ref inputs "python") "/bin")
                           ,(string-append (assoc-ref inputs "guix")
                                           "/bin"))))))))))
     (inputs (list python guix))
-    ;; llama-server を同じプロファイルに並べるための伝播入力
     (propagated-inputs (list llama-cpp))
     (home-page "")
     (synopsis "ローカル LLM を頭脳にする小さなエージェントハーネス")
     (description
      "llama-server（OpenAI 互換 API）を頭脳に、シェル実行・ファイル読み書きの
-ツールを持つ対話型エージェントの雛形。シェル実行は guix shell --container の
+ツールを持つ対話型エージェント。シェル実行は guix shell --container の
 サンドボックスで走り、使える道具は manifest で宣言する。システムプロンプトと
 記憶は ~/.config/harness/ のプレーンテキストから読む。llama-cpp を伝播入力に
 持ち、同じプロファイルに llama-server が一緒に並ぶ。")

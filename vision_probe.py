@@ -1,13 +1,4 @@
 #!/usr/bin/env python3
-"""vision_probe — VLM にスクリーンショットを見せて、ボタンの座標を聞く実験。
-
-使い方:
-  python3 vision_probe.py /tmp/shot.png 再挑戦ボタン
-
-前提: llama-server（Qwen3-VL などの vision モデル + --mmproj）が
-127.0.0.1:8080 で動いていること。モデルには座標を 0〜1000 の相対値で
-返させる。標準ライブラリだけ。
-"""
 
 import base64
 import json
@@ -15,7 +6,6 @@ import sys
 import urllib.request
 
 API = "http://127.0.0.1:8080/v1/chat/completions"
-
 
 def main():
     if len(sys.argv) < 3:
@@ -46,7 +36,6 @@ def main():
     with urllib.request.urlopen(req, timeout=300) as resp:
         data = json.load(resp)
     print(data["choices"][0]["message"].get("content"))
-
 
 if __name__ == "__main__":
     main()
